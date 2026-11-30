@@ -24,3 +24,26 @@ python wsgi.py                   # API sur http://localhost:8000
 | POST | /tasks/<id>/done | Marque une tâche comme terminée |
 | GET | /tasks/search?q= | Recherche par titre |
 | POST | /tasks/import | Import YAML d'une liste de titres |
+
+## TP
+
+### TP 1A · Dépôt et règles de contribution
+
+#### Étape 1 · Créer le dépôt
+
+![alt text](<Capture d'écran 2026-11-30 120530.png>)
+
+#### Étape 2 · CODEOWNERS et modèle de Pull Request
+
+///
+
+#### Étape 3 · Protéger la branche main
+#### Étape 4 · Prouver que le contrôle fonctionne
+
+![alt text](<Capture d'écran 2026-11-30 121651.png>)
+
+#### Étape 5 · Une vraie Pull Request
+
+![alt text](image.png)
+![alt text](image-1.png)
+
