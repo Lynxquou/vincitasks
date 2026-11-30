@@ -47,3 +47,14 @@ python wsgi.py                   # API sur http://localhost:8000
 ![alt text](image.png)
 ![alt text](image-1.png)
 
+### TP 1B · Premier pipeline d'intégration continue
+
+#### Étape 7 · Écrire le workflow
+#### Étape 8 · Observer l'exécution
+![alt text](<Capture d'écran 2026-11-30 140250.png>)
+
+La durée de pip install est de 7 secondes
+![alt text](<Capture d'écran 2026-11-30 140305.png>)
+
+#### Étape 9 · Casser volontairement un test
+![alt text](<Capture d'écran 2026-11-30 140728.png>)
