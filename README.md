@@ -1,3 +1,5 @@
+![CI](https://github.com/Lynxquou/vincitasks/actions/workflows/ci.yml/badge.svg)
+
 # VinciTasks
 
 API de gestion de tâches utilisée comme fil rouge du module **CI/CD – M1** (Mastère DevOps, Sup de Vinci 2026-2027).
@@ -58,3 +60,21 @@ La durée de pip install est de 7 secondes
 
 #### Étape 9 · Casser volontairement un test
 ![alt text](<Capture d'écran 2026-11-30 140728.png>)
+
+### TP 1C · Industrialiser le pipeline
+
+#### Étape 10 · Deux jobs et une matrice
+#### Étape 11 · Mettre en cache les dépendances
+
+Le temps de chargement ne varie pas entre le cache et le téléchargement, car les ressources sont trop légères pour que la différence soit perceptible.
+
+![alt text](<Capture d'écran 2026-11-30 150425.png>)
+![alt text](<Capture d'écran 2026-11-30 150439.png>)
+
+#### Étape 12 · Rendre le pipeline obligatoire
+
+![alt text](<Capture d'écran 2026-11-30 154638.png>)
+
+#### Étape 13 · Badge et annulation des exécutions obsolètes
+
+![alt text](image-2.png)
