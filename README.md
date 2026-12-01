@@ -119,3 +119,4 @@ vincitasksfat avec 3.12
 #### Étape 7 · Dérouler le processus complet
 
 ![alt text](image-6.png)
+![alt text](<Capture d'écran 2026-12-01 160925.png>)
