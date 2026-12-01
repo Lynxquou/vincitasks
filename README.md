@@ -27,7 +27,7 @@ python wsgi.py                   # API sur http://localhost:8000
 | GET | /tasks/search?q= | Recherche par titre |
 | POST | /tasks/import | Import YAML d'une liste de titres |
 
-## TP
+## TP 1
 
 ### TP 1A · Dépôt et règles de contribution
 
@@ -78,3 +78,33 @@ Le temps de chargement ne varie pas entre le cache et le téléchargement, car l
 #### Étape 13 · Badge et annulation des exécutions obsolètes
 
 ![alt text](image-2.png)
+
+## TP 2
+
+### TP 2A · Construire et publier l'image
+
+#### Étape 1 · Écrire le Dockerfile
+
+![alt text](image-3.png)
+
+#### Étape 2 · Tester en local
+
+Première construction :
+
+![alt text](<Capture d'écran 2026-12-01 114944.png>)
+
+Comparaison des images python 3.12 Slim et 3.12 classique.
+vincitasks en full slim
+vincitasksbuildfat avec l'étape de build en classique
+vincitasksfat avec 3.12
+
+![alt text](image-4.png)
+
+#### Étape 3 · Publier l'image depuis le pipeline
+
+![alt text](<Capture d'écran 2026-12-01 115753.png>)
+![alt text](<Capture d'écran 2026-12-01 121148.png>)
+
+#### Étape 4 · Première version
+
+![alt text](<Capture d'écran 2026-12-01 122437.png>)
