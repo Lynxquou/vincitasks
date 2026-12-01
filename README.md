@@ -108,3 +108,14 @@ vincitasksfat avec 3.12
 #### Étape 4 · Première version
 
 ![alt text](image-5.png)
+
+### TP 2B · Déploiement continu en recette et en production
+
+#### Étape 5 · Créer les environnements
+
+![alt text](image-7.png)
+
+#### Étape 6 · Jobs de déploiement
+#### Étape 7 · Dérouler le processus complet
+
+![alt text](image-6.png)
