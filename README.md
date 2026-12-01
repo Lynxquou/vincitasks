@@ -107,4 +107,4 @@ vincitasksfat avec 3.12
 
 #### Étape 4 · Première version
 
-![alt text](<Capture d'écran 2026-12-01 122437.png>)
+![alt text](image-5.png)
