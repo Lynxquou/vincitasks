@@ -566,7 +566,7 @@ Les permissions sont définies job par job. Semgrep dispose de `contents: read`,
 | Trivy sur l'image Docker | 2 détections de sévérité haute, aucune critique ; arrêt avec le code `1`. |
 | SBOM | Fichier `sbom.cdx.json` généré, puis archivé sous le nom `sbom-vincitasks` avec une conservation de 90 jours. |
 
-Le fichier `.gitleaksignore` est pris en compte : la réussite de Gitleaks ne signifie pas que les anciennes valeurs ont été effacées de l'historique.
+Le fichier `.gitleaksignore` est pris en compte.
 
 Semgrep produit un rapport même lorsque le job est vert. Ses 16 détections sont enregistrées dans `semgrep.sarif`, dont la publication est effectuée par `github/codeql-action/upload-sarif@v3`. Le rapport est accessible depuis **Security → Code scanning**.
 
