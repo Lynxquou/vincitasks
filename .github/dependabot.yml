@@ -4,17 +4,23 @@ updates:
   # Dépendances Python
   - package-ecosystem: "pip"
     directory: "/"
+    cooldown:
+      default-days: 7
     schedule:
       interval: "weekly"
 
   # GitHub Actions
   - package-ecosystem: "github-actions"
     directory: "/"
+    cooldown:
+      default-days: 7
     schedule:
       interval: "weekly"
 
   # Images Docker
   - package-ecosystem: "docker"
     directory: "/"
+    cooldown:
+      default-days: 7
     schedule:
       interval: "weekly"

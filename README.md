@@ -649,22 +649,60 @@ La capture de la PR montre trois checks en échec et cinq réussis. Elle montre 
 
 ![État de la Pull Request avec trois contrôles de sécurité en échec](<preuve/tp3/Capture d'écran 2026-12-02 155254.png>)
 
+### TP 3C · Remédiation, non-régression et conformité
+
+Les corrections sont réalisées sur la branche `fix/securite`.
+
+#### Étape 9 · Corriger le code et vérifier la non-régression
+
+Les tests de `tests/test_security.py` ont été écrits et exécutés avant de corriger le code : **9 cas ont échoué et 1 a réussi**. Après correction, la suite complète comprend **19 tests réussis** : les 9 tests existants et les 10 cas de sécurité.
+
+| Problème | Correction | Vérification |
+|---|---|---|
+| Injection SQL dans la recherche | Requête paramétrée avec `LIKE ?` et passage du terme comme paramètre SQLite. | La recherche `' OR '1'='1` ne renvoie aucune tâche ; une recherche contenant une apostrophe fonctionne. |
+| Désérialisation YAML non sûre | Utilisation de `yaml.safe_load`, traitement des erreurs et validation d'une liste de chaînes. | Le tag `!!python/object/apply:os.system` et les documents invalides sont refusés avec HTTP 400. L'import d'une liste valide reste fonctionnel. |
+| Serveur de développement exposé | Écoute sur `127.0.0.1` avec `debug=False`. | Les options passées au serveur sont vérifiées sans démarrer de serveur dans les tests. |
+
+Le test YAML remplace `os.system` par un témoin afin de vérifier qu'il n'est pas appelé après correction, sans exécuter de commande système pendant le test.
+
+Résultats : [tests avant correction](preuve/tp3/tp3c-tests-avant.txt), [tests après correction](preuve/tp3/tp3c-tests-apres.txt), [Bandit](preuve/tp3/tp3c-bandit.txt) et [Ruff](preuve/tp3/tp3c-ruff.txt).
+
+Semgrep a également identifié des références d'actions modifiables et l'absence de délai d'attente dans Dependabot. Les actions restantes ont été épinglées par SHA complet. Un `cooldown` de 7 jours est configuré pour les mises à jour de versions des trois écosystèmes. Le scan avec `p/python` et `p/owasp-top-ten` passe de **16 détections avant correction à 0 après correction** sur le code et les configurations analysés.
+
+Rapports détaillés : [Semgrep avant](preuve/tp3/tp3c-semgrep-avant.sarif) et [Semgrep après](preuve/tp3/tp3c-semgrep-apres.sarif).
+
+#### Étape 10 · Mettre à jour les dépendances et l'image
+
+| Dépendance | Avant | Après |
+|---|---|---|
+| Flask | 3.0.3 | 3.1.3 |
+| Werkzeug | 3.0.3 | 3.1.9 |
+| Jinja2 | 3.1.4 | 3.1.6 |
+| Gunicorn | 22.0.0 | 27.0.1 |
+| PyYAML | 6.0.2 | 6.0.4 |
+| Requests | 2.31.0 | 2.34.2 |
+
+pip-audit ne trouve plus de vulnérabilité connue parmi les **14 dépendances directes et transitives** analysées : [résultat de l'audit](preuve/tp3/tp3c-pip-audit.json).
+
+Les deux étapes du Dockerfile utilisent `python:3.12-slim`. La copie dans l'image finale est limitée à `app/` et `wsgi.py`. Le contexte de build exclut notamment les preuves, les tests et les fichiers Git avec `.dockerignore`.
+
+Le paquet système `libzstd1` est mis à jour vers `1.5.7+dfsg-1+deb13u1` pour corriger `CVE-2026-124851`. Le scan de l'image finale avec Trivy 0.70.0 ne relève plus de vulnérabilité **HIGH ou CRITICAL disposant d'un correctif**, avec les filtres du TP. L'application répond à `/health` et s'exécute avec l'UID 10001.
+
+Preuves : [construction Docker](preuve/tp3/tp3c-docker-build.txt), [analyse de l'image](preuve/tp3/tp3c-trivy-image.json), [analyse des fichiers](preuve/tp3/tp3c-trivy-fs.json), [test du conteneur](preuve/tp3/tp3c-docker-smoke.txt) et [SBOM CycloneDX](preuve/tp3/tp3c-sbom.cdx.json).
+
+#### Étape 11 · Documenter les exceptions
+
+Le fichier `.trivyignore` ne contient **aucune exclusion active**. Un modèle commenté décrit les champs à renseigner : identifiant, justification, validateur, date de validation et expiration dans un délai maximal de 30 jours. Aucune validation RSSI ni dérogation n'est revendiquée.
+
+#### Étape 12 · Matrice de conformité PSSI
+
+La section **Jour 3** de [RAPPORT.md](RAPPORT.md) contient la matrice des règles R1 à R10, les contrôles présents, les preuves et les limites identifiées. Les règles non couvertes sont signalées avec une proposition.
+
+Les vérifications du TP3C ont été exécutées localement. Le nouveau passage de la CI et du workflow de sécurité sur GitHub reste à confirmer après le push de la branche.
+
 #### Correspondance avec la PSSI
 
-| Règle | Contribution et état des preuves |
-|---|---|
-| R1 – Secrets et révocation sous 24 h | Inventaire et détection historique documentés sur des valeurs fictives. Externalisation complète non démontrée ; une exception Gitleaks n'efface pas l'historique. La révocation sous 24 h concerne le scénario de secrets réels. |
-| R2 – Revue et approbation tracée | Les TP précédents documentent des revues et des validations. Le TP 3A ne démontre pas une conformité systématique de tous les déploiements. |
-| R3 – Vulnérabilités hautes/critiques corrigées | pip-audit et Trivy détectent des vulnérabilités ; les jobs SCA et image échouent. Leur correction n'est pas démontrée par cette exécution. |
-| R4 – Analyse automatisée et blocage dès la sévérité moyenne | Gitleaks, Semgrep et Bandit sont intégrés au workflow de sécurité. Bandit échoue sur trois alertes moyennes et fait partie des contrôles requis. Semgrep publie un rapport non bloquant. |
-| R5 – Image minimale, non root et analysée | Slim et l'UID 10001 sont documentés au TP 2. Trivy analyse l'image du workflow de sécurité et détecte deux problèmes HIGH. Le workflow CD publie les images séparément : un blocage de la publication par ce scan n'est pas démontré. |
-| R6 – SBOM par version | Un SBOM CycloneDX est généré pour l'image `vincitasks:security` et archivé. L'association systématique d'un SBOM à chaque version livrée n'est pas démontrée. |
-| R7 – Moindre privilège et gestion des secrets | Permissions définies par job et secret d'environnement production documentés ; injection applicative complète encore à démontrer. |
-| R8 – Dérogation validée, limitée à 30 jours | Le commentaire de `.gitleaksignore` ne constitue pas une dérogation validée par le RSSI. Aucune validation de ce type n'est fournie. |
-| R9 – Tests dynamiques avant production | Le smoke test des TP précédents vérifie la disponibilité ; il ne prouve pas une analyse de sécurité dynamique. |
-| R10 – Conservation des traces pendant 90 jours | L'artefact SBOM est archivé avec une conservation de 90 jours. La même durée n'est pas démontrée pour l'ensemble des traces des pipelines. |
-
-Les TP 3A et 3B mettent en place la détection des secrets, le durcissement des workflows, le suivi des dépendances et les analyses de sécurité automatisées. Gitleaks passe, tandis que Bandit, pip-audit et Trivy sur l'image font échouer les contrôles concernés. Le rapport Semgrep est publié et le SBOM est conservé pendant 90 jours.
+La matrice complète des dix règles figure dans [RAPPORT.md](RAPPORT.md). Elle distingue les contrôles vérifiés, les couvertures partielles et les règles non couvertes. Les analyses et les tests locaux du TP3C passent ; la validation de la nouvelle exécution GitHub et certaines exigences de déploiement restent à démontrer.
 
 ---
 
@@ -675,3 +713,5 @@ Le TP 1 a permis de sécuriser les contributions au dépôt et d'automatiser la 
 Le retour arrière a montré qu'il est possible de réutiliser une version précédente sans relancer de build. Dans un environnement réel, il resterait à prévoir un serveur de déploiement permanent ainsi qu'une stratégie de sauvegarde et de restauration de la base de données SQLite.
 
 Le TP 3 complète cette chaîne par Gitleaks, Semgrep, Bandit, pip-audit et Trivy. Les contrôles détectent les problèmes du code et des composants analysés ; le pipeline produit aussi un SBOM CycloneDX archivé pendant 90 jours.
+
+Le TP 3C corrige les failles de recherche et d'import YAML, sécurise le serveur local et met à jour les composants. Les 19 tests passent, les analyses locales sont au vert avec leurs seuils configurés et les limites de conformité sont recensées dans le rapport.
