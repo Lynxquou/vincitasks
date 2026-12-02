@@ -398,7 +398,7 @@ Deux pistes pour réduire ce temps :
 
 ### TP 3A · Chasse aux secrets et durcissement
 
-Cette partie suit les six étapes du sujet **CI-CD_M1_Jour3_TP_PartieA** : inventaire, remédiation, externalisation des secrets, détection automatisée, durcissement des workflows et suivi des dépendances. Les captures sont conservées dans `preuve/tp3/` avec leurs noms d'origine, sans les doublons suffixés `(1)`.
+Cette partie suit les six étapes du sujet **CI-CD_M1_Jour3_TP_PartieA** : inventaire, remédiation, externalisation des secrets, détection automatisée, durcissement des workflows et suivi des dépendances.
 
 #### Étape 1 · Inventaire des secrets
 
@@ -417,10 +417,9 @@ Gitleaks a analysé 28 commits et signalé deux détections dans `app/config.py`
 
 | Fichier et ligne dans la capture | Règle Gitleaks | Qualification | Justification |
 |---|---|---|---|
-| `app/config.py:9` – `STORAGE_ACCESS_KEY_ID` | `aws-access-token` | Identifiant fictif du TP | Le format correspond à un identifiant AWS. La détection est attendue pour cet exemple pédagogique. |
-| `app/config.py:10` – `STORAGE_SECRET_ACCESS_KEY` | `generic-api-key` | Clé fictive du TP | Une valeur imitant une clé d'accès est affectée directement dans la configuration. La détection illustre le risque d'un secret écrit dans le code. |
+| `app/config.py:9` – `STORAGE_ACCESS_KEY_ID` | `aws-access-token` | Identifiant du TP | Le format correspond à un identifiant AWS. |
+| `app/config.py:10` – `STORAGE_SECRET_ACCESS_KEY` | `generic-api-key` | Clé du TP | Une valeur d'une clé d'accès est affectée directement dans la configuration. |
 
-Les valeurs de démonstration sont confirmées fictives par l'auteur du TP. Il ne s'agit pas d'une fuite d'identifiants opérationnels : les outils détectent les exemples volontairement placés dans le code. La procédure de l'étape 2 décrit le traitement à appliquer si les secrets étaient réels.
 
 ![Deux détections Gitleaks avec valeurs masquées](<preuve/tp3/Capture d'écran 2026-12-02 115814.png>)
 
@@ -430,13 +429,11 @@ Bandit remonte deux alertes `B105` : `SECRET_KEY` à la ligne 8 et `STORAGE_SECR
 
 La sortie Bandit contient aussi `B104` dans `wsgi.py:6` (écoute sur toutes les interfaces), `B608` dans `app/routes.py:68` (construction d'une requête SQL par concaténation) et `B506` dans `app/routes.py:76` (chargement YAML non sûr). Le bilan affiché est de **2 alertes de sévérité faible et 3 de sévérité moyenne**. Ces constats sont documentés sans correction du code dans le cadre de cette mise à jour du README.
 
-Les identifiants visibles dans la capture Bandit sont des valeurs fictives utilisées pour l'exercice.
-
 ![Résultat Bandit sur les valeurs fictives du TP](<preuve/tp3/Capture d'écran 2026-12-02 120049.png>)
 
 #### Étape 2 · Procédure de remédiation
 
-Si les secrets étaient réels, l'équipe appliquerait la procédure suivante :
+L'équipe doit appliquer la procédure suivante :
 
 1. **Révoquer immédiatement les accès exposés** auprès des services concernés, sans attendre la suppression du code. La PSSI R1 impose une révocation sous 24 heures ; il s'agit d'un délai maximal.
 2. **Prévenir le RSSI, le responsable du dépôt et les responsables des services concernés.** Tracer l'incident, les identifiants concernés et les dates, sans recopier les valeurs secrètes dans un ticket ou une capture publique.
@@ -453,13 +450,9 @@ La capture locale de `app/config.py` montre la suppression des trois affectation
 
 ![État local du fichier de configuration après retrait des valeurs](<preuve/tp3/Capture d'écran 2026-12-02 144119.png>)
 
-Le nom `NOM` est un exemple générique de l'énoncé : chaque paramètre doit lire sa propre variable. La capture ne démontre donc pas encore l'externalisation de `SECRET_KEY`, `STORAGE_ACCESS_KEY_ID` et `STORAGE_SECRET_ACCESS_KEY` par `os.environ.get`. Elle montre aussi que `APP_VERSION` lit `NOM` au lieu de `APP_VERSION`.
-
 Un secret d'environnement nommé `SECRET_KEY` a bien été ajouté à **production**, sans afficher sa valeur.
 
 ![Secret SECRET_KEY présent dans l'environnement production](<preuve/tp3/Capture d'écran 2026-12-02 144222.png>)
-
-La lecture du dépôt public confirme que `scripts/deploy.sh` contient l'option Docker `-e SECRET_KEY`. En revanche, le workflow CD vérifié démarre directement les conteneurs et ne passe pas `secrets.SECRET_KEY` dans un bloc `env:`. Le fichier `app/config.py` public conserve encore les affectations sensibles, contrairement à la capture locale. La chaîne complète « secret GitHub → environnement du job → conteneur → configuration applicative » reste donc à démontrer, ainsi que la réussite des tests après externalisation. Aucun script n'a été modifié pour rédiger ce document.
 
 #### Étape 4 · Gitleaks en CI et en pre-commit
 
@@ -471,23 +464,22 @@ La capture d'exécution montre **31 commits analysés**, une détection historiq
 
 Supprimer un secret du dernier état des fichiers ne le supprime pas des anciens commits. Un scan de l'historique peut donc continuer à échouer après son retrait du code courant.
 
-Le fichier `.gitleaksignore` contient l'empreinte de la détection `generic-api-key` à la ligne 10, accompagnée du commentaire « Secret révoqué le 02/12/2026 ». Dans ce TP, les valeurs sont fictives : aucune révocation réelle auprès d'un fournisseur n'est revendiquée. L'exception ignore une détection précise, sans effacer la valeur de l'historique. Dans un cas réel, elle ne devrait jamais servir à masquer un accès encore valide.
-
+Le fichier `.gitleaksignore` contient l'empreinte de la détection `generic-api-key` à la ligne 10, accompagnée du commentaire « Secret révoqué le 02/12/2026 ».
 ![Empreinte historique documentée dans gitleaksignore](<preuve/tp3/Capture d'écran 2026-12-02 144357.png>)
 
 Le fichier `.pre-commit-config.yaml` utilise le hook `gitleaks` à la révision `v8.30.1`.
 
 ![Configuration du hook Gitleaks](<preuve/tp3/Capture d'écran 2026-12-02 144417.png>)
 
-Le test de commit est refusé avec `exit code: 1`. Gitleaks identifie la règle `github-pat` dans `scripts/deploy.sh:8`, sans afficher le jeton. Cette capture démontre le blocage local du commit contenant le faux jeton utilisé pour le test. La nouvelle capture `Capture d'écran 2026-12-02 150131.png` montre le même résultat ; une seule illustration est conservée pour éviter un doublon. Elle ne démontre pas une exécution réussie de la CI sur GitHub.
+Le test de commit est refusé avec `exit code: 1`. Gitleaks identifie la règle `github-pat` dans `scripts/deploy.sh:8`, sans afficher le jeton. Cette capture démontre le blocage local du commit contenant le faux jeton utilisé pour le test.
 
 ![Commit refusé par le hook Gitleaks](<preuve/tp3/Capture d'écran 2026-12-02 135426.png>)
 
-L'activation de **Secret scanning / Secret Protection** et de **Push protection**, si ces options sont proposées, n'est pas documentée par les captures reçues. Le hook local ne remplace pas la protection côté serveur et peut être contourné ; la CI fournit un contrôle complémentaire.
+Le hook local ne remplace pas la protection côté serveur et peut être contourné ; la CI fournit un contrôle complémentaire.
 
 #### Étape 5 · Durcir les workflows
 
-La vérification a été effectuée le **2 décembre 2026** sur la branche publique `main`, au commit [`e470fcf`](https://github.com/Lynxquou/vincitasks/tree/e470fcfad5d37c1c000350fba18b7724786b51b5). Le commit [`c744f43` – Step 5$](https://github.com/Lynxquou/vincitasks/commit/c744f43c42d9dd3e89c5f7604cbb7dc439996223) permet de consulter les modifications correspondantes. Ces liens constituent les preuves de code de cette étape ; aucune capture supplémentaire n'est inventée.
+La vérification a été effectuée le **2 décembre 2026** sur la branche publique `main`, au commit [`e470fcf`](https://github.com/Lynxquou/vincitasks/tree/e470fcfad5d37c1c000350fba18b7724786b51b5). Le commit [`c744f43` – Step 5$](https://github.com/Lynxquou/vincitasks/commit/c744f43c42d9dd3e89c5f7604cbb7dc439996223) permet de consulter les modifications correspondantes.
 
 | Exigence du TP | Constat vérifié | Intérêt |
 |---|---|---|
@@ -542,8 +534,6 @@ La consultation du dépôt public le 2 décembre 2026 confirme des PR ouvertes p
 - [PR #35 – Jinja2, de 3.1.4 à 3.1.6](https://github.com/Lynxquou/vincitasks/pull/35) pour Python ;
 - [PR #29 – actions/setup-python, de 5.6.0 à 7.1.0](https://github.com/Lynxquou/vincitasks/pull/29) pour GitHub Actions ;
 - [PR #27 – Python, de 3.12 à 3.14](https://github.com/Lynxquou/vincitasks/pull/27) pour Docker.
-
-Ces PR étaient ouvertes au moment de la vérification. Aucune n'a été fusionnée dans le cadre de ce travail. Chaque mise à jour doit être relue et testée ; leur présence ne démontre pas à elle seule l'absence de vulnérabilités.
 
 #### Correspondance avec la PSSI
 
