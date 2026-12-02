@@ -5,6 +5,8 @@ on:
     branches: [main]
     tags: ["v*.*.*"]
 
+permissions: {}
+
 jobs:
   image:
     runs-on: ubuntu-latest
@@ -19,7 +21,9 @@ jobs:
 
     steps:
       - name: Récupération du code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
 
       - name: Nom du dépôt en minuscules
         id: repository
@@ -74,11 +78,13 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Déploiement en recette
+        env:
+          IMAGE: ${{ needs.image.outputs.image }}
         run: |
-          docker pull "${{ needs.image.outputs.image }}"
+          docker pull "$IMAGE"
           docker run -d --name vincitasks-recette \
             -p 8000:8000 \
-            "${{ needs.image.outputs.image }}"
+            "$IMAGE"
 
       - name: Test de fumée
         run: |
@@ -109,11 +115,13 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Déploiement en production
+        env:
+          IMAGE: ${{ needs.image.outputs.image }}
         run: |
-          docker pull "${{ needs.image.outputs.image }}"
+          docker pull "$IMAGE"
           docker run -d --name vincitasks-production \
             -p 8000:8000 \
-            "${{ needs.image.outputs.image }}"
+            "$IMAGE"
 
       - name: Test de fumée
         run: |

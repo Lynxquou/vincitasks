@@ -8,6 +8,8 @@ on:
         required: true
         type: string
 
+permissions: {}
+
 jobs:
   rollback:
     runs-on: ubuntu-latest
@@ -21,6 +23,11 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: |
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Format de version invalide (attendu : 1.0.0)"
+            exit 1
+          fi
+
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}:${VERSION}" >> "$GITHUB_ENV"
 
       - name: Connexion à GHCR
