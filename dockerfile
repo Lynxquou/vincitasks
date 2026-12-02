@@ -1,6 +1,6 @@
 # Premiere partie
 
-FROM python:3.12 AS build
+FROM python:3.14 AS build
 
 WORKDIR /app
 
@@ -10,7 +10,7 @@ RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 # Deuxieme partie
 
-FROM python:3.12
+FROM python:3.14
 
 WORKDIR /app
 
