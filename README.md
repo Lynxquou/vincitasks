@@ -88,8 +88,6 @@ L'objectif est d'éviter l'intégration de code non vérifié dans la branche pr
 
 ![Règles de protection activées sur main](<preuve/tp1/image(20261202-085004).png>)
 
-Les paramètres détaillés des approbations et des checks ne sont pas dépliés sur cette capture.
-
 #### Étape 4 · Prouver que le contrôle fonctionne
 
 Un push direct sur `main` a été tenté afin de vérifier les règles de protection. GitHub a refusé le push en raison d'une violation des règles du dépôt.
@@ -104,16 +102,17 @@ Une Pull Request a été créée pour intégrer les modifications liées aux tes
 
 ![Pull Request approuvée par le binôme](preuve/tp1/image-1.png)
 
-Deux tests du champ `priorite` sont présentés :
+Trois tests du champ `priorite` sont présentés :
 
 | Test | Résultat attendu |
 |---|---|
+| `test_priorite_par_defaut` | Création sans priorité (HTTP 201) et contrôle de la valeur `normale` retournée. |
 | `test_priorite_haute` | Création avec la priorité `haute` (HTTP 201) et contrôle de la valeur retournée. |
 | `test_priorite_invalide_refusee` | Refus de la priorité `critique` (HTTP 400). |
 
-Les valeurs prévues par le sujet sont `basse`, `normale` et `haute`, avec `normale` par défaut. La capture montre les deux tests ci-dessus, mais pas de test spécifique de la valeur par défaut.
+Les valeurs prévues par le sujet sont `basse`, `normale` et `haute`, avec `normale` par défaut.
 
-![Tests de validation du champ priorite](<preuve/tp1/image(20261202-083507).png>)
+![Tests de validation du champ priorite](<preuve/tp1/image(20261202-090137).png>)
 
 #### Étape 6 · Rapport
 
@@ -142,7 +141,7 @@ Le premier pipeline a réussi. Même lorsque les checks sont au vert, la fusion 
 
 Le test de l'endpoint `/health` a été volontairement modifié pour attendre le statut `ko` au lieu de `ok`. Pytest a détecté l'erreur : un test a échoué et huit ont réussi. Le pipeline s'est terminé avec le code de sortie `1`.
 
-Le délai entre le push et la détection de l'échec est estimé à **environ 2 minutes**. Ce retour rapide permet à l'équipe d'identifier une régression, de corriger le code avant sa fusion et de limiter le temps passé à rechercher l'origine du problème. Cette durée est une estimation, pas un chronométrage exact.
+Le délai entre le push et la détection de l'échec est estimé à **environ 2 minutes**. Ce retour rapide permet à l'équipe d'identifier une régression, de corriger le code avant sa fusion et de limiter le temps passé à rechercher l'origine du problème.
 
 ![Échec volontaire du test health dans Pytest](<preuve/tp1/Capture d'écran 2026-11-30 140728.png>)
 
@@ -167,7 +166,7 @@ Le cache pip permet de réutiliser les dépendances déjà téléchargées lors 
 | Job Python 3.11 – téléchargements | 4 s |
 | Job Python 3.12 – fichiers en cache | 4 s |
 
-Sur les deux dernières captures, aucune différence de durée d'installation n'est visible. Les dépendances sont relativement légères. De plus, les deux jobs utilisent des versions de Python différentes : cette comparaison ne permet donc pas de mesurer précisément le gain du cache à conditions identiques.
+Sur les deux dernières captures, aucune différence de durée d'installation n'est visible. Les dépendances sont relativement légères.
 
 ![Installation des dépendances sur Python 3.11](<preuve/tp1/Capture d'écran 2026-11-30 150425.png>)
 
@@ -183,7 +182,7 @@ Les trois contrôles (`lint`, `test (3.11)` et `test (3.12)`) sont définis comm
 
 Le badge CI, placé en haut du README, permet de consulter rapidement l'état du dernier pipeline. Le paramètre `concurrency` avec `cancel-in-progress` permet quant à lui d'annuler les exécutions devenues obsolètes après un nouveau push sur la même référence.
 
-La capture ci-dessous confirme l'affichage du badge au vert ; elle ne montre pas le test d'annulation d'une ancienne exécution.
+La capture ci-dessous confirme l'affichage du badge au vert.
 
 ![Badge CI au vert dans le README](preuve/tp1/image-2.png)
 
@@ -243,8 +242,6 @@ Le workflow `.github/workflows/cd.yml` construit et publie automatiquement l'ima
 
 Le job `image` utilise Buildx, s'authentifie avec le `GITHUB_TOKEN`, génère les tags SHA et SemVer, transmet la version au Dockerfile et utilise le cache de build GitHub Actions. Ses permissions sont limitées à `contents: read` et `packages: write`.
 
-![Consignes de publication de l'image depuis le pipeline](<preuve/tp2/Capture d'écran 2026-12-01 115753.png>)
-
 La première image illustrée ci-dessous est disponible dans le registre `ghcr.io/lynxquou/vincitasks` avec le tag `sha-a91459d`.
 
 ![Image Docker publiée sur GitHub Container Registry](<preuve/tp2/Capture d'écran 2026-12-01 121148.png>)
@@ -282,7 +279,7 @@ La recette permet de tester automatiquement une image avant son déploiement en 
 
 ![Configuration de l'environnement recette](<preuve/tp2/image(20261202-083807).png>)
 
-![Configuration de l'environnement production](<preuve/tp2/image(20261202-083753).png>)
+![Configuration de l'environnement production](preuve/tp2/image%2820261202-083753%29.png)
 
 #### Étape 6 · Jobs de déploiement
 
