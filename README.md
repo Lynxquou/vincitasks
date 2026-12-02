@@ -16,6 +16,7 @@ L'objectif du projet est de mettre en place progressivement une chaîne CI/CD co
 - [Points d'entrée de l'API](#points-dentrée-de-lapi)
 - [TP 1 – Intégration continue](#tp-1--intégration-continue)
 - [TP 2 – Livraison et déploiement continus](#tp-2--livraison-et-déploiement-continus)
+- [TP 3 – Sécurité et DevSecOps](#tp-3--sécurité-et-devsecops)
 - [Bilan](#bilan)
 
 ## Lancer en local
@@ -390,6 +391,176 @@ Deux pistes pour réduire ce temps :
 
 - Notifier automatiquement le reviewer lors d'une demande de déploiement afin de réduire le délai d'approbation tout en conservant la validation humaine.
 - Conserver les dernières images stables en cache sur le serveur de production afin d'éviter de devoir les télécharger lors d'un incident réel.
+
+---
+
+## TP 3 – Sécurité et DevSecOps
+
+### TP 3A · Chasse aux secrets et durcissement
+
+Cette partie suit les six étapes du sujet **CI-CD_M1_Jour3_TP_PartieA** : inventaire, remédiation, externalisation des secrets, détection automatisée, durcissement des workflows et suivi des dépendances. Les captures sont conservées dans `preuve/tp3/` avec leurs noms d'origine, sans les doublons suffixés `(1)`.
+
+#### Étape 1 · Inventaire des secrets
+
+Les outils ont été vérifiés avant l'analyse : Bandit 1.7.10, pip-audit 2.10.1 et pre-commit 4.2.0. La commande de version de Gitleaks retourne `version is set by build process` ; elle ne permet donc pas d'identifier une version locale précise.
+
+![Vérification des outils de sécurité](<preuve/tp3/Capture d'écran 2026-12-02 115638.png>)
+
+L'analyse locale a été lancée avec :
+
+```bash
+gitleaks detect --source . -v --redact
+bandit -r app wsgi.py
+```
+
+Gitleaks a analysé 28 commits et signalé deux détections dans `app/config.py`. Les valeurs sont masquées dans la sortie grâce à `--redact`.
+
+| Fichier et ligne dans la capture | Règle Gitleaks | Qualification | Justification |
+|---|---|---|---|
+| `app/config.py:9` – `STORAGE_ACCESS_KEY_ID` | `aws-access-token` | Identifiant fictif du TP | Le format correspond à un identifiant AWS. La détection est attendue pour cet exemple pédagogique. |
+| `app/config.py:10` – `STORAGE_SECRET_ACCESS_KEY` | `generic-api-key` | Clé fictive du TP | Une valeur imitant une clé d'accès est affectée directement dans la configuration. La détection illustre le risque d'un secret écrit dans le code. |
+
+Les valeurs de démonstration sont confirmées fictives par l'auteur du TP. Il ne s'agit pas d'une fuite d'identifiants opérationnels : les outils détectent les exemples volontairement placés dans le code. La procédure de l'étape 2 décrit le traitement à appliquer si les secrets étaient réels.
+
+![Deux détections Gitleaks avec valeurs masquées](<preuve/tp3/Capture d'écran 2026-12-02 115814.png>)
+
+##### Comparaison avec Bandit
+
+Bandit remonte deux alertes `B105` : `SECRET_KEY` à la ligne 8 et `STORAGE_SECRET_ACCESS_KEY` à la ligne 10. Les outils se recoupent sur la clé secrète de stockage, mais ne trouvent pas exactement les mêmes éléments : Gitleaks recherche des motifs de secrets et peut parcourir l'historique Git, tandis que Bandit analyse les constructions du code Python et les affectations suspectes.
+
+La sortie Bandit contient aussi `B104` dans `wsgi.py:6` (écoute sur toutes les interfaces), `B608` dans `app/routes.py:68` (construction d'une requête SQL par concaténation) et `B506` dans `app/routes.py:76` (chargement YAML non sûr). Le bilan affiché est de **2 alertes de sévérité faible et 3 de sévérité moyenne**. Ces constats sont documentés sans correction du code dans le cadre de cette mise à jour du README.
+
+Les identifiants visibles dans la capture Bandit sont des valeurs fictives utilisées pour l'exercice.
+
+![Résultat Bandit sur les valeurs fictives du TP](<preuve/tp3/Capture d'écran 2026-12-02 120049.png>)
+
+#### Étape 2 · Procédure de remédiation
+
+Si les secrets étaient réels, l'équipe appliquerait la procédure suivante :
+
+1. **Révoquer immédiatement les accès exposés** auprès des services concernés, sans attendre la suppression du code. La PSSI R1 impose une révocation sous 24 heures ; il s'agit d'un délai maximal.
+2. **Prévenir le RSSI, le responsable du dépôt et les responsables des services concernés.** Tracer l'incident, les identifiants concernés et les dates, sans recopier les valeurs secrètes dans un ticket ou une capture publique.
+3. **Rechercher les usages suspects** dans les journaux du fournisseur, de GitHub et des services : opérations, adresses IP, dates, ressources consultées et éventuelles dépenses. Préserver les traces utiles à l'investigation. L'absence d'alerte ne suffit pas à démontrer l'absence d'abus.
+4. **Créer des secrets de remplacement** avec les seuls droits nécessaires, les stocker dans un gestionnaire de secrets et mettre à jour les consommateurs autorisés. Selon le rôle de `SECRET_KEY`, prévoir aussi l'invalidation des sessions ou signatures reposant sur l'ancienne clé.
+5. **Retirer les valeurs du code et vérifier le fonctionnement** : injection par environnement, tests, déploiement contrôlé et nouveau scan. Vérifier également les logs, artefacts et captures susceptibles d'avoir recopié les secrets.
+6. **Décider du nettoyage de l'historique avec le RSSI**, coordonner les contributeurs, puis conserver les preuves de révocation et les résultats des contrôles.
+
+Réécrire l'historique réduit l'exposition dans les références Git nettoyées et contribue à l'objectif R1. Cette opération change les identifiants des commits, perturbe les branches et les PR, et demande une resynchronisation des clones. Elle ne retire pas les copies déjà téléchargées, les forks ou les captures, et ne remplace jamais la révocation. Aucune réécriture de l'historique n'est présentée ici comme réalisée.
+
+#### Étape 3 · Externaliser les secrets
+
+La capture locale de `app/config.py` montre la suppression des trois affectations sensibles. Elle conserve `DATABASE` et `APP_VERSION`, avec une lecture de la variable `NOM` pour cette dernière.
+
+![État local du fichier de configuration après retrait des valeurs](<preuve/tp3/Capture d'écran 2026-12-02 144119.png>)
+
+Le nom `NOM` est un exemple générique de l'énoncé : chaque paramètre doit lire sa propre variable. La capture ne démontre donc pas encore l'externalisation de `SECRET_KEY`, `STORAGE_ACCESS_KEY_ID` et `STORAGE_SECRET_ACCESS_KEY` par `os.environ.get`. Elle montre aussi que `APP_VERSION` lit `NOM` au lieu de `APP_VERSION`.
+
+Un secret d'environnement nommé `SECRET_KEY` a bien été ajouté à **production**, sans afficher sa valeur.
+
+![Secret SECRET_KEY présent dans l'environnement production](<preuve/tp3/Capture d'écran 2026-12-02 144222.png>)
+
+La lecture du dépôt public confirme que `scripts/deploy.sh` contient l'option Docker `-e SECRET_KEY`. En revanche, le workflow CD vérifié démarre directement les conteneurs et ne passe pas `secrets.SECRET_KEY` dans un bloc `env:`. Le fichier `app/config.py` public conserve encore les affectations sensibles, contrairement à la capture locale. La chaîne complète « secret GitHub → environnement du job → conteneur → configuration applicative » reste donc à démontrer, ainsi que la réussite des tests après externalisation. Aucun script n'a été modifié pour rédiger ce document.
+
+#### Étape 4 · Gitleaks en CI et en pre-commit
+
+Le workflow `.github/workflows/security.yml` est présent dans le dépôt public. Il s'exécute sur les push vers `main` et les PR ciblant `main`. Le job `secrets`, nommé **Secrets (Gitleaks)**, récupère tout l'historique avec `fetch-depth: 0`, exécute l'action Gitleaks puis un scan de l'historique avec l'image `ghcr.io/gitleaks/gitleaks:v8.30.1`, l'option `--all` et la sortie masquée `--redact`.
+
+La capture d'exécution montre **31 commits analysés**, une détection historique dans `app/config.py:10` et un arrêt avec le code `1`.
+
+![Échec du scan CI sur un secret de l'historique Git](<preuve/tp3/Capture d'écran 2026-12-02 122900.png>)
+
+Supprimer un secret du dernier état des fichiers ne le supprime pas des anciens commits. Un scan de l'historique peut donc continuer à échouer après son retrait du code courant.
+
+Le fichier `.gitleaksignore` contient l'empreinte de la détection `generic-api-key` à la ligne 10, accompagnée du commentaire « Secret révoqué le 02/12/2026 ». Dans ce TP, les valeurs sont fictives : aucune révocation réelle auprès d'un fournisseur n'est revendiquée. L'exception ignore une détection précise, sans effacer la valeur de l'historique. Dans un cas réel, elle ne devrait jamais servir à masquer un accès encore valide.
+
+![Empreinte historique documentée dans gitleaksignore](<preuve/tp3/Capture d'écran 2026-12-02 144357.png>)
+
+Le fichier `.pre-commit-config.yaml` utilise le hook `gitleaks` à la révision `v8.30.1`.
+
+![Configuration du hook Gitleaks](<preuve/tp3/Capture d'écran 2026-12-02 144417.png>)
+
+Le test de commit est refusé avec `exit code: 1`. Gitleaks identifie la règle `github-pat` dans `scripts/deploy.sh:8`, sans afficher le jeton. Cette capture démontre le blocage local du commit contenant le faux jeton utilisé pour le test. La nouvelle capture `Capture d'écran 2026-12-02 150131.png` montre le même résultat ; une seule illustration est conservée pour éviter un doublon. Elle ne démontre pas une exécution réussie de la CI sur GitHub.
+
+![Commit refusé par le hook Gitleaks](<preuve/tp3/Capture d'écran 2026-12-02 135426.png>)
+
+L'activation de **Secret scanning / Secret Protection** et de **Push protection**, si ces options sont proposées, n'est pas documentée par les captures reçues. Le hook local ne remplace pas la protection côté serveur et peut être contourné ; la CI fournit un contrôle complémentaire.
+
+#### Étape 5 · Durcir les workflows
+
+La vérification a été effectuée le **2 décembre 2026** sur la branche publique `main`, au commit [`e470fcf`](https://github.com/Lynxquou/vincitasks/tree/e470fcfad5d37c1c000350fba18b7724786b51b5). Le commit [`c744f43` – Step 5$](https://github.com/Lynxquou/vincitasks/commit/c744f43c42d9dd3e89c5f7604cbb7dc439996223) permet de consulter les modifications correspondantes. Ces liens constituent les preuves de code de cette étape ; aucune capture supplémentaire n'est inventée.
+
+| Exigence du TP | Constat vérifié | Intérêt |
+|---|---|---|
+| `permissions: {}` au niveau du workflow | Présent dans `ci.yml`, `cd.yml`, `rollback.yml` et `security.yml`. Les droits sont ensuite déclarés par job. | Évite d'accorder des droits implicites à tous les jobs. |
+| `persist-credentials: false` | Présent sur tous les appels à `actions/checkout` des workflows vérifiés. | Évite de conserver les identifiants du checkout dans la configuration Git du runner. |
+| Épingler au minimum checkout et setup-python | Tous leurs appels utilisent un SHA complet de 40 caractères, avec une version en commentaire. | Fixe le contenu de l'action utilisé par le pipeline. |
+| Éviter les expressions directes `github.event` dans `run:` | Aucun bloc `run:` vérifié n'en contient. L'auteur du résumé CD est transmis par `env: AUTHOR`, puis utilisé comme `"$AUTHOR"`. | Évite d'insérer directement des données de l'événement dans le code du shell. |
+
+##### Permissions par job
+
+| Workflow / job | Permissions déclarées |
+|---|---|
+| CI – `lint` et `test` | `contents: read` |
+| CD – `image` | `contents: read`, `packages: write` |
+| CD – `deploy-recette` et `deploy-production` | `packages: read` |
+| Rollback – `rollback` | `packages: read` |
+| Sécurité – `secrets` | `contents: read`, `pull-requests: write` |
+
+L'écriture sur les packages est réservée à la publication de l'image. Le job de sécurité déclare l'écriture sur les PR pour l'intégration de l'action Gitleaks ; ce droit doit rester limité à ce besoin.
+
+##### Actions épinglées
+
+| Action / usage | SHA complet | Version commentée |
+|---|---|---|
+| `actions/checkout` dans CI et CD | `11bd71901bbe5b1630ceea73d27597364c9af683` | v4.2.2 |
+| `actions/checkout` dans le workflow de sécurité | `08c6903cd8c0fde910a37f88322edcfb5dd907a8` | v5.0.0 |
+| `actions/setup-python` dans CI | `a26af69be951a213d495a4c3e4e4022e16d87065` | v5.6.0 |
+| `gitleaks/gitleaks-action` | `e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e` | v3.0.0 |
+
+Le commit apporte aussi le passage de la référence d'image par `env: IMAGE` dans CD, la validation de la version de rollback au format `nombre.nombre.nombre`, le montage du dépôt en lecture seule pour le scan Docker et le repositionnement de `concurrency` au niveau du workflow CI.
+
+Les quatre exigences explicites de l'étape 5 sont présentes dans les fichiers vérifiés. Certaines autres actions, notamment Docker et `upload-artifact`, restent référencées par tags ; leur épinglage par SHA serait un durcissement complémentaire.
+
+#### Étape 6 · Dependabot
+
+Le fichier `.github/dependabot.yml` configure des vérifications **hebdomadaires** à la racine du dépôt pour les trois écosystèmes demandés :
+
+| Écosystème | Composants suivis |
+|---|---|
+| `pip` | Dépendances Python |
+| `github-actions` | Actions utilisées par les workflows |
+| `docker` | Image de base du Dockerfile |
+
+![Configuration hebdomadaire des trois écosystèmes](<preuve/tp3/Capture d'écran 2026-12-02 144550.png>)
+
+La capture des paramètres montre **Dependabot alerts** et **Dependabot security updates** activés.
+
+![Activation des alertes et mises à jour de sécurité Dependabot](<preuve/tp3/Capture d'écran 2026-12-02 143118.png>)
+
+La consultation du dépôt public le 2 décembre 2026 confirme des PR ouvertes par `dependabot[bot]` pour les trois écosystèmes, notamment :
+
+- [PR #35 – Jinja2, de 3.1.4 à 3.1.6](https://github.com/Lynxquou/vincitasks/pull/35) pour Python ;
+- [PR #29 – actions/setup-python, de 5.6.0 à 7.1.0](https://github.com/Lynxquou/vincitasks/pull/29) pour GitHub Actions ;
+- [PR #27 – Python, de 3.12 à 3.14](https://github.com/Lynxquou/vincitasks/pull/27) pour Docker.
+
+Ces PR étaient ouvertes au moment de la vérification. Aucune n'a été fusionnée dans le cadre de ce travail. Chaque mise à jour doit être relue et testée ; leur présence ne démontre pas à elle seule l'absence de vulnérabilités.
+
+#### Correspondance avec la PSSI
+
+| Règle | Contribution et état des preuves |
+|---|---|
+| R1 – Secrets et révocation sous 24 h | Inventaire et détection historique documentés sur des valeurs fictives. Externalisation complète non démontrée ; une exception Gitleaks n'efface pas l'historique. La révocation sous 24 h concerne le scénario de secrets réels. |
+| R2 – Revue et approbation tracée | Les TP précédents documentent des revues et des validations. Le TP 3A ne démontre pas une conformité systématique de tous les déploiements. |
+| R3 – Vulnérabilités hautes/critiques corrigées | Dependabot contribue au suivi ; aucun résultat d'audit complet des composants livrés n'est fourni ici. |
+| R4 – Analyse automatisée et blocage dès la sévérité moyenne | Gitleaks est intégré à la CI. Bandit a été exécuté localement, mais aucun contrôle Bandit bloquant en CI n'est démontré. |
+| R5 – Image minimale, non root et analysée | Les TP 2 documentent Slim et l'UID 10001 ; l'analyse de sécurité de l'image avant publication reste à démontrer. |
+| R6 – SBOM par version | Non démontré dans les éléments du TP 3A. |
+| R7 – Moindre privilège et gestion des secrets | Permissions définies par job et secret d'environnement production documentés ; injection applicative complète encore à démontrer. |
+| R8 – Dérogation validée, limitée à 30 jours | Le commentaire de `.gitleaksignore` ne constitue pas une dérogation validée par le RSSI. Aucune validation de ce type n'est fournie. |
+| R9 – Tests dynamiques avant production | Le smoke test des TP précédents vérifie la disponibilité ; il ne prouve pas une analyse de sécurité dynamique. |
+| R10 – Conservation des traces pendant 90 jours | Captures et logs servent de preuves, mais aucune politique de rétention de 90 jours n'est démontrée ici. |
+
+Le TP 3A apporte une détection des secrets à plusieurs niveaux, un durcissement vérifiable des workflows et une surveillance des dépendances. Les preuves reçues permettent de documenter ces mesures sans présenter l'externalisation ni la conformité complète à la PSSI comme acquises.
 
 ---
 
