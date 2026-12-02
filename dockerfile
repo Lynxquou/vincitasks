@@ -1,6 +1,6 @@
 # Premiere partie
 
-FROM python:3.12 AS build
+FROM python:3.12-slim AS build
 
 WORKDIR /app
 
@@ -10,7 +10,7 @@ RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 # Deuxieme partie
 
-FROM python:3.12
+FROM python:3.12-slim
 
 WORKDIR /app
 
@@ -21,9 +21,13 @@ ENV VINCITASKS_DB=/tmp/vincitasks.db
 
 COPY --from=build /install /usr/local
 
-RUN useradd --uid 10001 --no-create-home appuser
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade libzstd1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --uid 10001 --no-create-home appuser
 
-COPY --chown=10001:10001 . .
+COPY --chown=10001:10001 app ./app
+COPY --chown=10001:10001 wsgi.py ./wsgi.py
 
 USER 10001
 

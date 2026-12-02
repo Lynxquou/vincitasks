@@ -1,0 +1,9 @@
+# Aucune exception active : aucun identifiant n'est ignoré par ce fichier.
+# Une dérogation ne doit être activée qu'après validation du RSSI.
+# Format à compléter pour une vulnérabilité sans correctif applicable :
+# Identifiant : <CVE concernée>
+# Justification : <impact, absence de correctif applicable et mesures compensatoires>
+# Validé par : <nom du RSSI et référence de validation>
+# Date de validation : <AAAA-MM-JJ>
+# Date d'expiration : <AAAA-MM-JJ, au maximum 30 jours après validation>
+# Ligne d'exclusion à activer après validation : <CVE concernée> exp:<AAAA-MM-JJ>

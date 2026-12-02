@@ -16,6 +16,7 @@ L'objectif du projet est de mettre en place progressivement une chaîne CI/CD co
 - [Points d'entrée de l'API](#points-dentrée-de-lapi)
 - [TP 1 – Intégration continue](#tp-1--intégration-continue)
 - [TP 2 – Livraison et déploiement continus](#tp-2--livraison-et-déploiement-continus)
+- [TP 3 – Sécurité et DevSecOps](#tp-3--sécurité-et-devsecops)
 - [Bilan](#bilan)
 
 ## Lancer en local
@@ -393,8 +394,324 @@ Deux pistes pour réduire ce temps :
 
 ---
 
+## TP 3 – Sécurité et DevSecOps
+
+### TP 3A · Chasse aux secrets et durcissement
+
+Cette partie suit les six étapes du sujet **CI-CD_M1_Jour3_TP_PartieA** : inventaire, remédiation, externalisation des secrets, détection automatisée, durcissement des workflows et suivi des dépendances.
+
+#### Étape 1 · Inventaire des secrets
+
+Les outils ont été vérifiés avant l'analyse : Bandit 1.7.10, pip-audit 2.10.1 et pre-commit 4.2.0. La commande de version de Gitleaks retourne `version is set by build process` ; elle ne permet donc pas d'identifier une version locale précise.
+
+![Vérification des outils de sécurité](<preuve/tp3/Capture d'écran 2026-12-02 115638.png>)
+
+L'analyse locale a été lancée avec :
+
+```bash
+gitleaks detect --source . -v --redact
+bandit -r app wsgi.py
+```
+
+Gitleaks a analysé 28 commits et signalé deux détections dans `app/config.py`. Les valeurs sont masquées dans la sortie grâce à `--redact`.
+
+| Fichier et ligne dans la capture | Règle Gitleaks | Qualification | Justification |
+|---|---|---|---|
+| `app/config.py:9` – `STORAGE_ACCESS_KEY_ID` | `aws-access-token` | Identifiant du TP | Le format correspond à un identifiant AWS. |
+| `app/config.py:10` – `STORAGE_SECRET_ACCESS_KEY` | `generic-api-key` | Clé du TP | Une valeur d'une clé d'accès est affectée directement dans la configuration. |
+
+
+![Deux détections Gitleaks avec valeurs masquées](<preuve/tp3/Capture d'écran 2026-12-02 115814.png>)
+
+##### Comparaison avec Bandit
+
+Bandit remonte deux alertes `B105` : `SECRET_KEY` à la ligne 8 et `STORAGE_SECRET_ACCESS_KEY` à la ligne 10. Les outils se recoupent sur la clé secrète de stockage, mais ne trouvent pas exactement les mêmes éléments : Gitleaks recherche des motifs de secrets et peut parcourir l'historique Git, tandis que Bandit analyse les constructions du code Python et les affectations suspectes.
+
+La sortie Bandit contient aussi `B104` dans `wsgi.py:6` (écoute sur toutes les interfaces), `B608` dans `app/routes.py:68` (construction d'une requête SQL par concaténation) et `B506` dans `app/routes.py:76` (chargement YAML non sûr). Le bilan affiché est de **2 alertes de sévérité faible et 3 de sévérité moyenne**. Ces constats sont documentés sans correction du code dans le cadre de cette mise à jour du README.
+
+![Résultat Bandit sur les valeurs fictives du TP](<preuve/tp3/Capture d'écran 2026-12-02 120049.png>)
+
+#### Étape 2 · Procédure de remédiation
+
+L'équipe doit appliquer la procédure suivante :
+
+1. **Révoquer immédiatement les accès exposés** auprès des services concernés, sans attendre la suppression du code. La PSSI R1 impose une révocation sous 24 heures ; il s'agit d'un délai maximal.
+2. **Prévenir le RSSI, le responsable du dépôt et les responsables des services concernés.** Tracer l'incident, les identifiants concernés et les dates, sans recopier les valeurs secrètes dans un ticket ou une capture publique.
+3. **Rechercher les usages suspects** dans les journaux du fournisseur, de GitHub et des services : opérations, adresses IP, dates, ressources consultées et éventuelles dépenses. Préserver les traces utiles à l'investigation. L'absence d'alerte ne suffit pas à démontrer l'absence d'abus.
+4. **Créer des secrets de remplacement** avec les seuls droits nécessaires, les stocker dans un gestionnaire de secrets et mettre à jour les consommateurs autorisés. Selon le rôle de `SECRET_KEY`, prévoir aussi l'invalidation des sessions ou signatures reposant sur l'ancienne clé.
+5. **Retirer les valeurs du code et vérifier le fonctionnement** : injection par environnement, tests, déploiement contrôlé et nouveau scan. Vérifier également les logs, artefacts et captures susceptibles d'avoir recopié les secrets.
+6. **Décider du nettoyage de l'historique avec le RSSI**, coordonner les contributeurs, puis conserver les preuves de révocation et les résultats des contrôles.
+
+Réécrire l'historique réduit l'exposition dans les références Git nettoyées et contribue à l'objectif R1. Cette opération change les identifiants des commits, perturbe les branches et les PR, et demande une resynchronisation des clones. Elle ne retire pas les copies déjà téléchargées, les forks ou les captures, et ne remplace jamais la révocation. Aucune réécriture de l'historique n'est présentée ici comme réalisée.
+
+#### Étape 3 · Externaliser les secrets
+
+La capture locale de `app/config.py` montre la suppression des trois affectations sensibles. Elle conserve `DATABASE` et `APP_VERSION`, avec une lecture de la variable `NOM` pour cette dernière.
+
+![État local du fichier de configuration après retrait des valeurs](<preuve/tp3/Capture d'écran 2026-12-02 144119.png>)
+
+Un secret d'environnement nommé `SECRET_KEY` a bien été ajouté à **production**, sans afficher sa valeur.
+
+![Secret SECRET_KEY présent dans l'environnement production](<preuve/tp3/Capture d'écran 2026-12-02 144222.png>)
+
+#### Étape 4 · Gitleaks en CI et en pre-commit
+
+Le workflow `.github/workflows/security.yml` est présent dans le dépôt public. Il s'exécute sur les push vers `main` et les PR ciblant `main`. Le job `secrets`, nommé **Secrets (Gitleaks)**, récupère tout l'historique avec `fetch-depth: 0`, exécute l'action Gitleaks puis un scan de l'historique avec l'image `ghcr.io/gitleaks/gitleaks:v8.30.1`, l'option `--all` et la sortie masquée `--redact`.
+
+La capture d'exécution montre **31 commits analysés**, une détection historique dans `app/config.py:10` et un arrêt avec le code `1`.
+
+![Échec du scan CI sur un secret de l'historique Git](<preuve/tp3/Capture d'écran 2026-12-02 122900.png>)
+
+Supprimer un secret du dernier état des fichiers ne le supprime pas des anciens commits. Un scan de l'historique peut donc continuer à échouer après son retrait du code courant.
+
+Le fichier `.gitleaksignore` contient l'empreinte de la détection `generic-api-key` à la ligne 10, accompagnée du commentaire « Secret révoqué le 02/12/2026 ».
+![Empreinte historique documentée dans gitleaksignore](<preuve/tp3/Capture d'écran 2026-12-02 144357.png>)
+
+Le fichier `.pre-commit-config.yaml` utilise le hook `gitleaks` à la révision `v8.30.1`.
+
+![Configuration du hook Gitleaks](<preuve/tp3/Capture d'écran 2026-12-02 144417.png>)
+
+Le test de commit est refusé avec `exit code: 1`. Gitleaks identifie la règle `github-pat` dans `scripts/deploy.sh:8`, sans afficher le jeton. Cette capture démontre le blocage local du commit contenant le faux jeton utilisé pour le test.
+
+![Commit refusé par le hook Gitleaks](<preuve/tp3/Capture d'écran 2026-12-02 135426.png>)
+
+Le hook local ne remplace pas la protection côté serveur et peut être contourné ; la CI fournit un contrôle complémentaire.
+
+#### Étape 5 · Durcir les workflows
+
+La vérification a été effectuée le **2 décembre 2026** sur la branche publique `main`, au commit [`e470fcf`](https://github.com/Lynxquou/vincitasks/tree/e470fcfad5d37c1c000350fba18b7724786b51b5). Le commit [`c744f43` – Step 5$](https://github.com/Lynxquou/vincitasks/commit/c744f43c42d9dd3e89c5f7604cbb7dc439996223) permet de consulter les modifications correspondantes.
+
+| Exigence du TP | Constat vérifié | Intérêt |
+|---|---|---|
+| `permissions: {}` au niveau du workflow | Présent dans `ci.yml`, `cd.yml`, `rollback.yml` et `security.yml`. Les droits sont ensuite déclarés par job. | Évite d'accorder des droits implicites à tous les jobs. |
+| `persist-credentials: false` | Présent sur tous les appels à `actions/checkout` des workflows vérifiés. | Évite de conserver les identifiants du checkout dans la configuration Git du runner. |
+| Épingler au minimum checkout et setup-python | Tous leurs appels utilisent un SHA complet de 40 caractères, avec une version en commentaire. | Fixe le contenu de l'action utilisé par le pipeline. |
+| Éviter les expressions directes `github.event` dans `run:` | Aucun bloc `run:` vérifié n'en contient. L'auteur du résumé CD est transmis par `env: AUTHOR`, puis utilisé comme `"$AUTHOR"`. | Évite d'insérer directement des données de l'événement dans le code du shell. |
+
+##### Permissions par job
+
+| Workflow / job | Permissions déclarées |
+|---|---|
+| CI – `lint` et `test` | `contents: read` |
+| CD – `image` | `contents: read`, `packages: write` |
+| CD – `deploy-recette` et `deploy-production` | `packages: read` |
+| Rollback – `rollback` | `packages: read` |
+| Sécurité – `secrets` | `contents: read`, `pull-requests: write` |
+
+L'écriture sur les packages est réservée à la publication de l'image. Le job de sécurité déclare l'écriture sur les PR pour l'intégration de l'action Gitleaks ; ce droit doit rester limité à ce besoin.
+
+##### Actions épinglées
+
+| Action / usage | SHA complet | Version commentée |
+|---|---|---|
+| `actions/checkout` dans CI et CD | `11bd71901bbe5b1630ceea73d27597364c9af683` | v4.2.2 |
+| `actions/checkout` dans le workflow de sécurité | `08c6903cd8c0fde910a37f88322edcfb5dd907a8` | v5.0.0 |
+| `actions/setup-python` dans CI | `a26af69be951a213d495a4c3e4e4022e16d87065` | v5.6.0 |
+| `gitleaks/gitleaks-action` | `e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e` | v3.0.0 |
+
+Le commit apporte aussi le passage de la référence d'image par `env: IMAGE` dans CD, la validation de la version de rollback au format `nombre.nombre.nombre`, le montage du dépôt en lecture seule pour le scan Docker et le repositionnement de `concurrency` au niveau du workflow CI.
+
+Les quatre exigences explicites de l'étape 5 sont présentes dans les fichiers vérifiés. Certaines autres actions, notamment Docker et `upload-artifact`, restent référencées par tags ; leur épinglage par SHA serait un durcissement complémentaire.
+
+#### Étape 6 · Dependabot
+
+Le fichier `.github/dependabot.yml` configure des vérifications **hebdomadaires** à la racine du dépôt pour les trois écosystèmes demandés :
+
+| Écosystème | Composants suivis |
+|---|---|
+| `pip` | Dépendances Python |
+| `github-actions` | Actions utilisées par les workflows |
+| `docker` | Image de base du Dockerfile |
+
+![Configuration hebdomadaire des trois écosystèmes](<preuve/tp3/Capture d'écran 2026-12-02 144550.png>)
+
+La capture des paramètres montre **Dependabot alerts** et **Dependabot security updates** activés.
+
+![Activation des alertes et mises à jour de sécurité Dependabot](<preuve/tp3/Capture d'écran 2026-12-02 143118.png>)
+
+La consultation du dépôt public le 2 décembre 2026 confirme des PR ouvertes par `dependabot[bot]` pour les trois écosystèmes, notamment :
+
+- [PR #35 – Jinja2, de 3.1.4 à 3.1.6](https://github.com/Lynxquou/vincitasks/pull/35) pour Python ;
+- [PR #29 – actions/setup-python, de 5.6.0 à 7.1.0](https://github.com/Lynxquou/vincitasks/pull/29) pour GitHub Actions ;
+- [PR #27 – Python, de 3.12 à 3.14](https://github.com/Lynxquou/vincitasks/pull/27) pour Docker.
+
+### TP 3B · Pipeline de sécurité
+
+#### Étape 7 · Compléter security.yml
+
+Le workflow `.github/workflows/security.yml` regroupe cinq jobs indépendants, exécutés en parallèle : `secrets`, `sast`, `bandit`, `sca` et `image`.
+
+Il est déclenché par un push sur `main`, une Pull Request vers `main`, un lancement manuel avec `workflow_dispatch` et une planification hebdomadaire `0 6 * * 1`, le lundi à 06h00 UTC.
+
+| Job | Outil et configuration | Comportement |
+|---|---|---|
+| `secrets` – Secrets (Gitleaks) | Action Gitleaks, récupération de tout l'historique avec `fetch-depth: 0`, puis scan Docker Gitleaks v8.30.1 avec `--all` et `--redact`. | Bloquant. |
+| `sast` – SAST (Semgrep) | Conteneur `semgrep/semgrep`, règles `p/python` et `p/owasp-top-ten`, rapport `semgrep.sarif` publié dans Code scanning. | Rapport non bloquant, avec `continue-on-error: true`. |
+| `bandit` – Analyse Python (Bandit) | `bandit -r app wsgi.py --severity-level medium`. | Bloquant dès la sévérité moyenne. |
+| `sca` – Analyse des dépendances (SCA) | `pip-audit -r requirements.txt`, puis Trivy sur le système de fichiers avec `severity: HIGH,CRITICAL`, `ignore-unfixed: true` et `exit-code: 1`. | Bloquant. L'étape Trivy est exécutée même après l'échec de pip-audit, si le checkout a réussi et que le workflow n'est pas annulé. |
+| `image` – Analyse Docker et SBOM | Construction de `vincitasks:security`, analyse Trivy de l'image avec les mêmes seuils, puis génération du SBOM CycloneDX. | Le scan de l'image est bloquant. La génération et l'archivage du SBOM restent exécutés après son échec, si l'image a été construite et que le workflow n'est pas annulé. |
+
+Les permissions sont définies job par job. Semgrep dispose de `contents: read`, `security-events: write` et `actions: read` pour publier le rapport SARIF. Bandit, SCA et l'analyse Docker disposent de `contents: read`. Le job Gitleaks conserve `contents: read` et `pull-requests: write`.
+
+##### Résultats de l'exécution
+
+| Contrôle | Résultat observé |
+|---|---|
+| Gitleaks sur les commits de la PR | 4 commits analysés, aucune détection non ignorée. |
+| Gitleaks sur l'historique complet | 51 commits analysés, aucune détection non ignorée. |
+| Semgrep | 187 règles exécutées sur 25 fichiers, 16 détections. Publication du rapport SARIF terminée. |
+| Bandit | 3 alertes de sévérité moyenne ; arrêt avec le code `1`. |
+| pip-audit | 25 signalements dans 4 paquets ; arrêt avec le code `1`. |
+| Trivy sur les fichiers | Aucune vulnérabilité affichée pour `requirements.txt` avec les filtres configurés ; étape réussie. |
+| Trivy sur l'image Docker | 2 détections de sévérité haute, aucune critique ; arrêt avec le code `1`. |
+| SBOM | Fichier `sbom.cdx.json` généré, puis archivé sous le nom `sbom-vincitasks` avec une conservation de 90 jours. |
+
+Le fichier `.gitleaksignore` est pris en compte.
+
+Semgrep produit un rapport même lorsque le job est vert. Ses 16 détections sont enregistrées dans `semgrep.sarif`, dont la publication est effectuée par `github/codeql-action/upload-sarif@v3`. Le rapport est accessible depuis **Security → Code scanning**.
+
+##### Bandit · Analyse du code Python
+
+Les trois alertes atteignent le seuil de blocage configuré :
+
+| Règle | Fichier et ligne | Sévérité | Confiance | Problème détecté |
+|---|---|---|---|---|
+| `B104` – `hardcoded_bind_all_interfaces` | `wsgi.py:6` | Moyenne | Moyenne | Écoute sur toutes les interfaces avec `host="0.0.0.0"`. |
+| `B608` – `hardcoded_sql_expressions` | `app/routes.py:68` | Moyenne | Faible | Construction d'une requête SQL par concaténation de la valeur de recherche `q`. |
+| `B506` – `yaml_load` | `app/routes.py:76` | Moyenne | Haute | Chargement des données de la requête avec `yaml.load(..., Loader=yaml.Loader)`. |
+
+![Échec de Bandit sur trois alertes de sévérité moyenne](<preuve/tp3/Capture d'écran 2026-12-02 155102.png>)
+
+##### SCA · Analyse des dépendances
+
+pip-audit annonce 25 signalements pour Flask, Werkzeug, Jinja2 et Requests. Certaines lignes sont répétées : le tableau ci-dessous regroupe les **14 couples paquet/identifiant distincts**, sans dupliquer les entrées. Le fichier analysé est `requirements.txt`. La sévérité n'est pas indiquée dans ce résultat pip-audit.
+
+| Paquet | Version analysée | Identifiant | Version corrigée indiquée |
+|---|---|---|---|
+| Flask | 3.0.3 | `PYSEC-2026-2151` | 3.1.3 |
+| Werkzeug | 3.0.3 | `PYSEC-2026-2045` | 3.0.6 |
+| Werkzeug | 3.0.3 | `PYSEC-2026-1860` | 3.0.6 |
+| Werkzeug | 3.0.3 | `PYSEC-2026-2046` | 3.1.4 |
+| Werkzeug | 3.0.3 | `PYSEC-2026-2044` | 3.1.5 |
+| Werkzeug | 3.0.3 | `PYSEC-2026-2320` | 3.1.6 |
+| Werkzeug | 3.0.3 | `PYSEC-2026-3417` | 3.0.6 |
+| Werkzeug | 3.0.3 | `PYSEC-2026-4312` | 3.1.9 |
+| Jinja2 | 3.1.4 | `PYSEC-2026-1475` | 3.1.5 |
+| Jinja2 | 3.1.4 | `PYSEC-2026-1472` | 3.1.5 |
+| Jinja2 | 3.1.4 | `PYSEC-2026-1471` | 3.1.6 |
+| Requests | 2.31.0 | `PYSEC-2026-1873` | 2.32.0 |
+| Requests | 2.31.0 | `PYSEC-2026-1872` | 2.32.4 |
+| Requests | 2.31.0 | `PYSEC-2026-2275` | 2.33.0 |
+
+![Échec de pip-audit sur les dépendances Python](<preuve/tp3/Capture d'écran 2026-12-02 155111.png>)
+
+L'analyse Trivy du système de fichiers s'exécute ensuite et affiche zéro vulnérabilité pour `requirements.txt` avec les filtres `HIGH,CRITICAL` et `ignore-unfixed: true`. Ce résultat diffère de celui de pip-audit ; le job SCA reste en échec en raison du résultat de pip-audit.
+
+##### Trivy · Analyse de l'image Docker
+
+L'image `vincitasks:security`, identifiée comme Debian 13.8 par Trivy, présente deux détections de sévérité **HIGH** pour une même CVE, sur deux paquets système :
+
+| Paquet dans l'image | CVE affichée | Sévérité | Version installée | Version corrigée indiquée |
+|---|---|---|---|---|
+| `libzstd-dev` | `CVE-2026-124851` | HIGH | `1.5.7+dfsg-1` | `1.5.7+dfsg-1+deb13u1` |
+| `libzstd1` | `CVE-2026-124851` | HIGH | `1.5.7+dfsg-1` | `1.5.7+dfsg-1+deb13u1` |
+
+Le statut `fixed` indique qu'une version corrigée est disponible ; la version installée reste celle signalée. Le scan se termine avec le code `1`.
+
+![Analyse Trivy de l'image avec deux détections HIGH](<preuve/tp3/Capture d'écran 2026-12-02 155213.png>)
+
+##### Génération et conservation du SBOM
+
+Après le scan, Trivy génère l'inventaire des composants au format **CycloneDX** dans `sbom.cdx.json`. L'artefact `sbom-vincitasks` est téléversé avec succès, avec une taille compressée de **52 911 octets** et une conservation configurée à **90 jours**.
+
+L'artefact est associé à l'[exécution du workflow de sécurité](https://github.com/Lynxquou/vincitasks/actions/runs/46911163819) et peut être téléchargé depuis la rubrique **Artifacts** : [sbom-vincitasks](https://github.com/Lynxquou/vincitasks/actions/runs/46911163819/artifacts/15622441049).
+
+La génération du SBOM réussit malgré l'échec du scan de vulnérabilités de l'image. Le SBOM constitue l'inventaire des composants ; sa génération ne valide pas l'absence de vulnérabilités.
+
+#### Étape 8 · Rendre les contrôles obligatoires
+
+Les règles de `main` imposent les contrôles suivants :
+
+- `lint`, `test (3.11)` et `test (3.12)` ;
+- `Secrets (Gitleaks)` ;
+- `Analyse Python (Bandit)` ;
+- `Analyse des dépendances (SCA)` ;
+- `Analyse Docker et SBOM` ;
+- `SAST (Semgrep)`.
+
+La mise à jour de la branche avec la branche de référence est également exigée.
+
+![Contrôles requis et branche à jour exigés sur main](<preuve/tp3/Capture d'écran 2026-12-02 155655.png>)
+
+Semgrep figure dans les contrôles requis, mais son job conserve `continue-on-error: true` : ses détections restent traitées sous forme de rapport non bloquant. Bandit, SCA et l'analyse de l'image échouent sur le code analysé, conformément à l'exercice de détection demandé à cette étape.
+
+La capture de la PR montre trois checks en échec et cinq réussis. Elle montre également une revue CODEOWNERS attendue de `Flae-Flo`, une branche à mettre à jour et la fusion bloquée. Les checks de sécurité obligatoires sont visibles dans la capture des règles ci-dessus.
+
+![État de la Pull Request avec trois contrôles de sécurité en échec](<preuve/tp3/Capture d'écran 2026-12-02 155254.png>)
+
+### TP 3C · Remédiation, non-régression et conformité
+
+Les corrections sont réalisées sur la branche `fix/securite`.
+
+#### Étape 9 · Corriger le code et vérifier la non-régression
+
+Les tests de `tests/test_security.py` ont été écrits et exécutés avant de corriger le code : **9 cas ont échoué et 1 a réussi**. Après correction, la suite complète comprend **19 tests réussis** : les 9 tests existants et les 10 cas de sécurité.
+
+| Problème | Correction | Vérification |
+|---|---|---|
+| Injection SQL dans la recherche | Requête paramétrée avec `LIKE ?` et passage du terme comme paramètre SQLite. | La recherche `' OR '1'='1` ne renvoie aucune tâche ; une recherche contenant une apostrophe fonctionne. |
+| Désérialisation YAML non sûre | Utilisation de `yaml.safe_load`, traitement des erreurs et validation d'une liste de chaînes. | Le tag `!!python/object/apply:os.system` et les documents invalides sont refusés avec HTTP 400. L'import d'une liste valide reste fonctionnel. |
+| Serveur de développement exposé | Écoute sur `127.0.0.1` avec `debug=False`. | Les options passées au serveur sont vérifiées sans démarrer de serveur dans les tests. |
+
+Le test YAML remplace `os.system` par un témoin afin de vérifier qu'il n'est pas appelé après correction, sans exécuter de commande système pendant le test.
+
+Résultats : [tests avant correction](preuve/tp3/tp3c-tests-avant.txt), [tests après correction](preuve/tp3/tp3c-tests-apres.txt), [Bandit](preuve/tp3/tp3c-bandit.txt) et [Ruff](preuve/tp3/tp3c-ruff.txt).
+
+Semgrep a également identifié des références d'actions modifiables et l'absence de délai d'attente dans Dependabot. Les actions restantes ont été épinglées par SHA complet. Un `cooldown` de 7 jours est configuré pour les mises à jour de versions des trois écosystèmes. Le scan avec `p/python` et `p/owasp-top-ten` passe de **16 détections avant correction à 0 après correction** sur le code et les configurations analysés.
+
+Rapports détaillés : [Semgrep avant](preuve/tp3/tp3c-semgrep-avant.sarif) et [Semgrep après](preuve/tp3/tp3c-semgrep-apres.sarif).
+
+#### Étape 10 · Mettre à jour les dépendances et l'image
+
+| Dépendance | Avant | Après |
+|---|---|---|
+| Flask | 3.0.3 | 3.1.3 |
+| Werkzeug | 3.0.3 | 3.1.9 |
+| Jinja2 | 3.1.4 | 3.1.6 |
+| Gunicorn | 22.0.0 | 27.0.1 |
+| PyYAML | 6.0.2 | 6.0.4 |
+| Requests | 2.31.0 | 2.34.2 |
+
+pip-audit ne trouve plus de vulnérabilité connue parmi les **14 dépendances directes et transitives** analysées : [résultat de l'audit](preuve/tp3/tp3c-pip-audit.json).
+
+Les deux étapes du Dockerfile utilisent `python:3.12-slim`. La copie dans l'image finale est limitée à `app/` et `wsgi.py`. Le contexte de build exclut notamment les preuves, les tests et les fichiers Git avec `.dockerignore`.
+
+Le paquet système `libzstd1` est mis à jour vers `1.5.7+dfsg-1+deb13u1` pour corriger `CVE-2026-124851`. Le scan de l'image finale avec Trivy 0.70.0 ne relève plus de vulnérabilité **HIGH ou CRITICAL disposant d'un correctif**, avec les filtres du TP. L'application répond à `/health` et s'exécute avec l'UID 10001.
+
+Preuves : [construction Docker](preuve/tp3/tp3c-docker-build.txt), [analyse de l'image](preuve/tp3/tp3c-trivy-image.json), [analyse des fichiers](preuve/tp3/tp3c-trivy-fs.json), [test du conteneur](preuve/tp3/tp3c-docker-smoke.txt) et [SBOM CycloneDX](preuve/tp3/tp3c-sbom.cdx.json).
+
+#### Étape 11 · Documenter les exceptions
+
+Le fichier `.trivyignore` ne contient **aucune exclusion active**. Un modèle commenté décrit les champs à renseigner : identifiant, justification, validateur, date de validation et expiration dans un délai maximal de 30 jours. Aucune validation RSSI ni dérogation n'est revendiquée.
+
+#### Étape 12 · Matrice de conformité PSSI
+
+La section **Jour 3** de [RAPPORT.md](RAPPORT.md) contient la matrice des règles R1 à R10, les contrôles présents, les preuves et les limites identifiées. Les règles non couvertes sont signalées avec une proposition.
+
+Les vérifications du TP3C ont été exécutées localement. Le nouveau passage de la CI et du workflow de sécurité sur GitHub reste à confirmer après le push de la branche.
+
+#### Correspondance avec la PSSI
+
+La matrice complète des dix règles figure dans [RAPPORT.md](RAPPORT.md). Elle distingue les contrôles vérifiés, les couvertures partielles et les règles non couvertes. Les analyses et les tests locaux du TP3C passent ; la validation de la nouvelle exécution GitHub et certaines exigences de déploiement restent à démontrer.
+
+---
+
 ## Bilan
 
 Le TP 1 a permis de sécuriser les contributions au dépôt et d'automatiser la validation du code avec Ruff et Pytest sur plusieurs versions de Python. Le TP 2 a étendu cette chaîne à la construction des images Docker, à leur publication dans GHCR et au déploiement par digest en recette puis en production.
 
 Le retour arrière a montré qu'il est possible de réutiliser une version précédente sans relancer de build. Dans un environnement réel, il resterait à prévoir un serveur de déploiement permanent ainsi qu'une stratégie de sauvegarde et de restauration de la base de données SQLite.
+
+Le TP 3 complète cette chaîne par Gitleaks, Semgrep, Bandit, pip-audit et Trivy. Les contrôles détectent les problèmes du code et des composants analysés ; le pipeline produit aussi un SBOM CycloneDX archivé pendant 90 jours.
+
+Le TP 3C corrige les failles de recherche et d'import YAML, sécurise le serveur local et met à jour les composants. Les 19 tests passent, les analyses locales sont au vert avec leurs seuils configurés et les limites de conformité sont recensées dans le rapport.
