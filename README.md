@@ -651,10 +651,6 @@ La capture de la PR montre trois checks en échec et cinq réussis. Elle montre 
 
 ### TP 3C · Remédiation, non-régression et conformité
 
-Les preuves sont présentées par les captures conservées dans `preuve/tp3/` et les résultats reproduits directement dans ce README.
-
-Les corrections sont réalisées sur la branche `fix/securite`.
-
 #### Étape 9 · Corriger le code et vérifier la non-régression
 
 Les tests de `tests/test_security.py` ont été écrits et exécutés avant de corriger le code : **9 cas ont échoué et 1 a réussi**. Après correction, la suite complète comprend **19 tests réussis** : les 9 tests existants et les 10 cas de sécurité.
@@ -735,7 +731,7 @@ Résultat après correction sur GitHub :
 Ran 187 rules on 28 files: 0 findings.
 ```
 
-La capture du 3 décembre montre une exécution GitHub du workflow Security avec ses cinq jobs réussis. Semgrep exécute **187 règles sur 28 fichiers suivis par Git** et termine avec **0 détection**.
+La capture du 2 décembre montre une exécution GitHub du workflow Security avec ses cinq jobs réussis. Semgrep exécute **187 règles sur 28 fichiers suivis par Git** et termine avec **0 détection**.
 
 ![Semgrep sans détection et cinq jobs Security réussis](<preuve/tp3/Capture d'écran 2026-12-03 090613.png>)
 
@@ -750,7 +746,7 @@ La capture du 3 décembre montre une exécution GitHub du workflow Security avec
 | PyYAML | 6.0.2 | 6.0.4 |
 | Requests | 2.31.0 | 2.34.2 |
 
-pip-audit ne trouve plus de vulnérabilité connue parmi les **14 dépendances directes et transitives** analysées. Le résultat est visible dans la capture des contrôles du 3 décembre.
+pip-audit ne trouve plus de vulnérabilité connue parmi les **14 dépendances directes et transitives** analysées. Le résultat est visible dans la capture des contrôles du 2 décembre.
 
 ```text
 No known vulnerabilities found
@@ -799,8 +795,6 @@ La matrice ci-dessous couvre les dix règles R1 à R10. Elle distingue les contr
 | R8 – Dérogation RSSI tracée et limitée à 30 jours | **Non couverte** pour la validation RSSI et le contrôle automatique des dérogations. `.trivyignore` ne contient aucune exception active. | Fichier `.trivyignore` consulté lors des scans Trivy. | Modèle commenté, aucun identifiant exclu. | Aucun mécanisme du pipeline ne valide l'identité de l'approbateur. Proposition : associer chaque dérogation à une validation tracée et contrôler son expiration automatiquement. |
 | R9 – Tests dynamiques de sécurité en recette avant production | **Non couverte** : le smoke test `/health` contrôle la disponibilité et ne constitue pas un DAST. | Jobs de recette et de production du CD. | Résultats de disponibilité conservés au TP2 et test local du conteneur. | Les vulnérabilités détectables à l'exécution ne sont pas couvertes. Proposition : ajouter un contrôle DAST après la recette et avant la production. |
 | R10 – Traces et preuves conservées 90 jours | Couverture partielle : `retention-days: 90` pour le SBOM. | Étape d'archivage du job `image`. | Configuration YAML de conservation à 90 jours, capture de l’artefact GitHub, captures dans `preuve/tp3/` et résultats reproduits dans ce rapport. | La durée de 90 jours n'est pas démontrée pour l'ensemble des journaux et artefacts. Proposition : harmoniser les rétentions du dépôt et de tous les rapports de contrôle. |
-
-Les vérifications locales du TP3C sont complétées par les captures d’une exécution GitHub réussie des cinq jobs Security, du résultat Semgrep sans détection, du scan Docker et du SBOM archivé. Le workflow CI de tests est distinct de Security.
 
 ---
 
