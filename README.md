@@ -651,25 +651,89 @@ La capture de la PR montre trois checks en échec et cinq réussis. Elle montre 
 
 ### TP 3C · Remédiation, non-régression et conformité
 
-Les corrections sont réalisées sur la branche `fix/securite`.
-
 #### Étape 9 · Corriger le code et vérifier la non-régression
 
 Les tests de `tests/test_security.py` ont été écrits et exécutés avant de corriger le code : **9 cas ont échoué et 1 a réussi**. Après correction, la suite complète comprend **19 tests réussis** : les 9 tests existants et les 10 cas de sécurité.
 
-| Problème | Correction | Vérification |
-|---|---|---|
-| Injection SQL dans la recherche | Requête paramétrée avec `LIKE ?` et passage du terme comme paramètre SQLite. | La recherche `' OR '1'='1` ne renvoie aucune tâche ; une recherche contenant une apostrophe fonctionne. |
-| Désérialisation YAML non sûre | Utilisation de `yaml.safe_load`, traitement des erreurs et validation d'une liste de chaînes. | Le tag `!!python/object/apply:os.system` et les documents invalides sont refusés avec HTTP 400. L'import d'une liste valide reste fonctionnel. |
-| Serveur de développement exposé | Écoute sur `127.0.0.1` avec `debug=False`. | Les options passées au serveur sont vérifiées sans démarrer de serveur dans les tests. |
+| Contrôle | Constat avant correction | Correction | Résultat après correction |
+|---|---|---|---|
+| Injection SQL | Le terme `' OR '1'='1` fait ressortir les deux tâches créées par le test. | Paramètre SQLite `?` pour le terme de recherche. | HTTP 200 et liste vide. |
+| Recherche avec apostrophe | Une erreur de syntaxe SQLite est déclenchée. | Même requête paramétrée. | Seule la tâche correspondant au terme est retournée. |
+| YAML avec tag Python | Le document est accepté avec HTTP 201 et la fonction système remplacée par un témoin est appelée. | `yaml.safe_load` et traitement de `yaml.YAMLError`. | HTTP 400, témoin non appelé et aucune tâche créée. |
+| YAML invalide ou mauvais type | Une erreur est propagée ou le document est accepté avec HTTP 201. | Validation d'une liste de chaînes avant toute écriture. | Quatre cas refusés avec HTTP 400, sans ajout de tâche. |
+| Import valide | HTTP 201 et deux tâches importées. | Fonctionnement conservé. | HTTP 201 et deux tâches importées. |
+| Debug du serveur local | `debug=True`. | `debug=False`. | Option vérifiée par le test. |
+| Adresse du serveur local | `host="0.0.0.0"`. | `host="127.0.0.1"`. | Option vérifiée par le test. |
 
 Le test YAML remplace `os.system` par un témoin afin de vérifier qu'il n'est pas appelé après correction, sans exécuter de commande système pendant le test.
 
-Résultats : [tests avant correction](preuve/tp3/tp3c-tests-avant.txt), [tests après correction](preuve/tp3/tp3c-tests-apres.txt), [Bandit](preuve/tp3/tp3c-bandit.txt) et [Ruff](preuve/tp3/tp3c-ruff.txt).
+##### Résultats des tests et analyses
+
+Avant correction, sur les 10 cas de sécurité :
+
+```text
+9 failed, 1 passed in 0.67s
+```
+
+Après correction, sur la suite complète lors de la première vérification locale :
+
+```text
+...................                                                      [100%]
+19 passed in 0.60s
+```
+
+Les tests sont conservés dans [tests/test_security.py](tests/test_security.py).
+
+Bandit ne relève plus d’alerte sur `app/` et `wsgi.py` au seuil `medium` :
+
+```text
+No issues identified.
+```
+
+Résultat de Ruff :
+
+```text
+All checks passed!
+```
+
+Vérification du 3 décembre 2026 sur Debian : les 19 tests passent, Bandit ne relève aucune alerte et pip-audit affiche `No known vulnerabilities found`.
+
+![Tests avant et après correction, Bandit et audit des dépendances](<preuve/tp3/Capture d'écran 2026-12-03 090239.png>)
 
 Semgrep a également identifié des références d'actions modifiables et l'absence de délai d'attente dans Dependabot. Les actions restantes ont été épinglées par SHA complet. Un `cooldown` de 7 jours est configuré pour les mises à jour de versions des trois écosystèmes. Le scan avec `p/python` et `p/owasp-top-ten` passe de **16 détections avant correction à 0 après correction** sur le code et les configurations analysés.
 
-Rapports détaillés : [Semgrep avant](preuve/tp3/tp3c-semgrep-avant.sarif) et [Semgrep après](preuve/tp3/tp3c-semgrep-apres.sarif).
+##### Inventaire des détections Semgrep avant correction
+
+Les emplacements ci-dessous correspondent au code avant correction. Les niveaux `error` et `warning` sont ceux du SARIF.
+
+| Règle Semgrep | Fichier et ligne avant correction | Niveau SARIF | Correction |
+|---|---|---|---|
+| `dependabot-missing-cooldown` | `.github/dependabot.yml:5` | `warning` | Délai de 7 jours pour les mises à jour de versions. |
+| `dependabot-missing-cooldown` | `.github/dependabot.yml:11` | `warning` | Délai de 7 jours pour les mises à jour de versions. |
+| `dependabot-missing-cooldown` | `.github/dependabot.yml:17` | `warning` | Délai de 7 jours pour les mises à jour de versions. |
+| `github-actions-mutable-action-tag` | `.github/workflows/cd.yml:33` | `warning` | Référence de l’action épinglée par SHA complet. |
+| `github-actions-mutable-action-tag` | `.github/workflows/cd.yml:36` | `warning` | Référence de l’action épinglée par SHA complet. |
+| `github-actions-mutable-action-tag` | `.github/workflows/cd.yml:44` | `warning` | Référence de l’action épinglée par SHA complet. |
+| `github-actions-mutable-action-tag` | `.github/workflows/cd.yml:53` | `warning` | Référence de l’action épinglée par SHA complet. |
+| `github-actions-mutable-action-tag` | `.github/workflows/cd.yml:74` | `warning` | Référence de l’action épinglée par SHA complet. |
+| `github-actions-mutable-action-tag` | `.github/workflows/cd.yml:111` | `warning` | Référence de l’action épinglée par SHA complet. |
+| `github-actions-mutable-action-tag` | `.github/workflows/ci.yml:60` | `warning` | Référence de l’action épinglée par SHA complet. |
+| `github-actions-mutable-action-tag` | `.github/workflows/rollback.yml:34` | `warning` | Référence de l’action épinglée par SHA complet. |
+| `github-actions-mutable-action-tag` | `.github/workflows/security.yml:75` | `warning` | Référence de l’action épinglée par SHA complet. |
+| `github-actions-mutable-action-tag` | `.github/workflows/security.yml:179` | `warning` | Référence de l’action épinglée par SHA complet. |
+| `tainted-sql-string` | `app/routes.py:68` | `error` | Requête SQL paramétrée. |
+| `avoid-pyyaml-load` | `app/routes.py:76` | `error` | Chargement YAML sûr et validation du document. |
+| `avoid_app_run_with_bad_host` | `wsgi.py:6` | `warning` | Écoute sur 127.0.0.1 et debug désactivé. |
+
+Résultat après correction sur GitHub :
+
+```text
+Ran 187 rules on 28 files: 0 findings.
+```
+
+La capture du 2 décembre montre une exécution GitHub du workflow Security avec ses cinq jobs réussis. Semgrep exécute **187 règles sur 28 fichiers suivis par Git** et termine avec **0 détection**.
+
+![Semgrep sans détection et cinq jobs Security réussis](<preuve/tp3/Capture d'écran 2026-12-03 090613.png>)
 
 #### Étape 10 · Mettre à jour les dépendances et l'image
 
@@ -682,13 +746,34 @@ Rapports détaillés : [Semgrep avant](preuve/tp3/tp3c-semgrep-avant.sarif) et [
 | PyYAML | 6.0.2 | 6.0.4 |
 | Requests | 2.31.0 | 2.34.2 |
 
-pip-audit ne trouve plus de vulnérabilité connue parmi les **14 dépendances directes et transitives** analysées : [résultat de l'audit](preuve/tp3/tp3c-pip-audit.json).
+pip-audit ne trouve plus de vulnérabilité connue parmi les **14 dépendances directes et transitives** analysées. Le résultat est visible dans la capture des contrôles du 2 décembre.
+
+```text
+No known vulnerabilities found
+```
 
 Les deux étapes du Dockerfile utilisent `python:3.12-slim`. La copie dans l'image finale est limitée à `app/` et `wsgi.py`. Le contexte de build exclut notamment les preuves, les tests et les fichiers Git avec `.dockerignore`.
 
 Le paquet système `libzstd1` est mis à jour vers `1.5.7+dfsg-1+deb13u1` pour corriger `CVE-2026-124851`. Le scan de l'image finale avec Trivy 0.70.0 ne relève plus de vulnérabilité **HIGH ou CRITICAL disposant d'un correctif**, avec les filtres du TP. L'application répond à `/health` et s'exécute avec l'UID 10001.
 
-Preuves : [construction Docker](preuve/tp3/tp3c-docker-build.txt), [analyse de l'image](preuve/tp3/tp3c-trivy-image.json), [analyse des fichiers](preuve/tp3/tp3c-trivy-fs.json), [test du conteneur](preuve/tp3/tp3c-docker-smoke.txt) et [SBOM CycloneDX](preuve/tp3/tp3c-sbom.cdx.json).
+| Vérification | Résultat |
+|---|---|
+| Construction de `vincitasks:tp3c` | Réussie. |
+| Trivy 0.70.0 sur l'image | 0 détection avec `HIGH,CRITICAL` et `ignore-unfixed: true`. |
+| Trivy sur les dépendances du système de fichiers | 0 détection avec les mêmes filtres. |
+| Démarrage avec Gunicorn | `/health` répond avec `status: ok`. |
+| Utilisateur applicatif | UID 10001, GID 10001. |
+| SBOM local de l'image finale | CycloneDX, 103 composants. |
+
+Le scan Docker et le SBOM archivé sont illustrés par les captures ci-dessous. Le SBOM complet est disponible dans les artefacts du workflow GitHub, sous le nom `sbom-vincitasks`.
+
+La capture du 3 décembre confirme la réussite du scan Trivy 0.70.0 de `vincitasks:security` : le tableau affiche zéro vulnérabilité pour Debian 13.8 et les paquets Python analysés avec les filtres du workflow. Le job « Analyse Docker et SBOM » est réussi.
+
+![Scan Trivy de l'image Docker réussi après correction](<preuve/tp3/Capture d'écran 2026-12-03 090812.png>)
+
+Le résumé GitHub affiche l'artefact **`sbom-vincitasks`**, d'une taille de **12,7 KB** dans l'interface, ainsi que l'artefact `gitleaks-results.sarif`. Le résumé Gitleaks indique **« No leaks detected »**. La présence du SBOM archivé est ainsi documentée.
+
+![Résumé Gitleaks et artefacts conservés, dont le SBOM VinciTasks](<preuve/tp3/Capture d'écran 2026-12-03 090949.png>)
 
 #### Étape 11 · Documenter les exceptions
 
@@ -696,13 +781,20 @@ Le fichier `.trivyignore` ne contient **aucune exclusion active**. Un modèle co
 
 #### Étape 12 · Matrice de conformité PSSI
 
-La section **Jour 3** de [RAPPORT.md](RAPPORT.md) contient la matrice des règles R1 à R10, les contrôles présents, les preuves et les limites identifiées. Les règles non couvertes sont signalées avec une proposition.
+La matrice ci-dessous couvre les dix règles R1 à R10. Elle distingue les contrôles vérifiés, les couvertures partielles et les règles non couvertes, avec les propositions correspondantes.
 
-Les vérifications du TP3C ont été exécutées localement. Le nouveau passage de la CI et du workflow de sécurité sur GitHub reste à confirmer après le push de la branche.
-
-#### Correspondance avec la PSSI
-
-La matrice complète des dix règles figure dans [RAPPORT.md](RAPPORT.md). Elle distingue les contrôles vérifiés, les couvertures partielles et les règles non couvertes. Les analyses et les tests locaux du TP3C passent ; la validation de la nouvelle exécution GitHub et certaines exigences de déploiement restent à démontrer.
+| Règle | Contrôle automatisé | Où dans le pipeline | Preuve produite | Limite ou risque résiduel et proposition |
+|---|---|---|---|---|
+| R1 – Absence de secrets et révocation sous 24 h | Couverture partielle : Gitleaks en CI sur l'historique et hook pre-commit. | Job `secrets` de `security.yml`, `.pre-commit-config.yaml`. | Résultats Gitleaks et capture du commit refusé présentés au TP3A/B ; `.gitleaksignore`. | L'exception de détection ne supprime pas les anciennes valeurs de l'historique. La révocation effective et son délai ne sont pas prouvés par ces contrôles. Proposition : tracer la rotation et les incidents, puis décider du nettoyage de l'historique. |
+| R2 – Revue distincte de l'auteur et approbation avant production | Couverture partielle : CODEOWNERS et contrôles requis de `main`. | Règles de branche et `.github/CODEOWNERS`. | Captures de la PR et des contrôles requis dans le README TP3B. | L'approbation distincte avant chaque déploiement n'est pas démontrée par les fichiers du pipeline. Proposition : validation tracée de l'environnement production et séparation de l'auteur et du valideur. |
+| R3 – Aucune vulnérabilité haute/critique corrigible en production | Couverture partielle : pip-audit et Trivy avec arrêt sur les seuils configurés. | Jobs `sca` et `image` de `security.yml`. | Audit Python et scan de l'image finale sans détection au seuil du TP. | Le workflow CD publie séparément ; le scan n'est pas un préalable explicite à cette publication. Proposition : faire dépendre la publication des scans du même contenu et conserver leur lien au digest livré. |
+| R4 – Analyse de sécurité à chaque modification, blocage dès moyenne | Couverture partielle : Bandit au seuil moyen, Semgrep en rapport et Gitleaks. | Jobs `bandit`, `sast` et `secrets`. | Résultats Bandit sans alerte, SARIF Semgrep avant/après, captures des contrôles requis. | Semgrep conserve `continue-on-error: true` conformément au TP3B. Les alertes hors du périmètre Bandit ne sont donc pas toutes bloquantes. Proposition : définir un seuil Semgrep bloquant après validation des règles. |
+| R5 – Image minimale, non root et analysée avant publication | Couverture partielle : image Slim, `USER 10001`, Trivy image. | Dockerfile et job `image`. | Construction, UID/GID du conteneur et rapport Trivy de l'image finale. | Le scan de sécurité et la publication CD reposent sur des constructions distinctes. Proposition : scanner le digest qui sera publié avant de l'autoriser. |
+| R6 – SBOM conservé pour chaque version livrée | Couverture partielle : génération CycloneDX et artefact `sbom-vincitasks`. | Job `image`, étapes de génération et d'archivage. | SBOM local de 103 composants ; artefact GitHub sbom-vincitasks visible sur la capture du 3 décembre. | L'association systématique à chaque version livrée n'est pas démontrée. Proposition : nommer et publier le SBOM avec la version et le digest de l'image livrée. |
+| R7 – Moindre privilège et gestion des secrets | Couverture partielle : `permissions: {}` global, droits par job, checkout sans identifiants persistants. | Workflows CI/CD/sécurité/rollback et environnement production. | YAML des workflows ; capture de `SECRET_KEY` dans l'environnement production. | La chaîne complète d'injection et de lecture des secrets applicatifs reste à démontrer. Proposition : vérifier leur lecture par l'application et leur transmission au conteneur, sans afficher leur valeur. |
+| R8 – Dérogation RSSI tracée et limitée à 30 jours | **Non couverte** pour la validation RSSI et le contrôle automatique des dérogations. `.trivyignore` ne contient aucune exception active. | Fichier `.trivyignore` consulté lors des scans Trivy. | Modèle commenté, aucun identifiant exclu. | Aucun mécanisme du pipeline ne valide l'identité de l'approbateur. Proposition : associer chaque dérogation à une validation tracée et contrôler son expiration automatiquement. |
+| R9 – Tests dynamiques de sécurité en recette avant production | **Non couverte** : le smoke test `/health` contrôle la disponibilité et ne constitue pas un DAST. | Jobs de recette et de production du CD. | Résultats de disponibilité conservés au TP2 et test local du conteneur. | Les vulnérabilités détectables à l'exécution ne sont pas couvertes. Proposition : ajouter un contrôle DAST après la recette et avant la production. |
+| R10 – Traces et preuves conservées 90 jours | Couverture partielle : `retention-days: 90` pour le SBOM. | Étape d'archivage du job `image`. | Configuration YAML de conservation à 90 jours, capture de l’artefact GitHub, captures dans `preuve/tp3/` et résultats reproduits dans ce rapport. | La durée de 90 jours n'est pas démontrée pour l'ensemble des journaux et artefacts. Proposition : harmoniser les rétentions du dépôt et de tous les rapports de contrôle. |
 
 ---
 
